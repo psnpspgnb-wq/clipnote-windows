@@ -5,6 +5,18 @@
 
 ## 入手方法（GitHub Actionsの成果物）
 
+**注意：CIワークフローの有効化が未完了です。**
+連携アプリの権限不足（403）で `.github/workflows/build.yml` をpushできなかったため、
+ワークフロー定義は [docs/ci/build.yml.txt](ci/build.yml.txt) に置いてあります。
+次のどちらかで有効化してください。
+
+- GitHubのWeb画面で「Add file → Create new file」から
+  `.github/workflows/build.yml` を作り、`docs/ci/build.yml.txt` の中身を貼る
+- または、GitHub App（Muse連携）のインストール設定で
+  ワークフロー権限を許可してから再pushする
+
+有効化後はpushのたびに自動でビルドされます。入手手順は次のとおりです。
+
 1. GitHubのリポジトリで「Actions」タブを開く
 2. 最新の「build」ワークフロー実行（緑のチェック）を開く
 3. 画面下部の「Artifacts」から `ClipNote-win-x64` をダウンロードする
