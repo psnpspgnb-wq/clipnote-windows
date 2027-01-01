@@ -5,17 +5,9 @@
 
 ## 入手方法（GitHub Actionsの成果物）
 
-**注意：CIワークフローの有効化が未完了です。**
-連携アプリの権限不足（403）で `.github/workflows/build.yml` をpushできなかったため、
-ワークフロー定義は [docs/ci/build.yml.txt](ci/build.yml.txt) に置いてあります。
-次のどちらかで有効化してください。
+CIワークフローは有効化済みです（2027-01-02、初回実行成功）。
+pushのたびに自動でビルドされます。入手手順は次のとおりです。
 
-- GitHubのWeb画面で「Add file → Create new file」から
-  `.github/workflows/build.yml` を作り、`docs/ci/build.yml.txt` の中身を貼る
-- または、GitHub App（Muse連携）のインストール設定で
-  ワークフロー権限を許可してから再pushする
-
-有効化後はpushのたびに自動でビルドされます。入手手順は次のとおりです。
 
 1. GitHubのリポジトリで「Actions」タブを開く
 2. 最新の「build」ワークフロー実行（緑のチェック）を開く
@@ -23,7 +15,7 @@
 4. zipを展開し、`ClipNote.exe` を任意のフォルダに置いて実行する（インストール不要）
 
 exeは自己完結型の単一ファイルです（.NETランタイムの別途インストール不要）。
-WPF＋WinFormsのランタイムを含むため、サイズは約180MBあります。
+WPF＋WinFormsのランタイムを含むため、成果物zipは約74MBです。
 未署名のため、初回実行時にSmartScreenの警告が出る場合があります。
 会社ポリシーで未署名exeや常駐アプリが禁止されている場合は実行できません。
 ポリシー回避は行わないでください。

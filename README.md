@@ -4,7 +4,7 @@ Windows 11で使う、本人専用のポータブルなクリップボード管�
 
 ## 現在の状態
 
-要件定義0.2に基づく**MVP試作版**があります。CIワークフロー（[docs/ci/build.yml.txt](docs/ci/build.yml.txt)）を `.github/workflows/build.yml` として有効化すると、GitHub Actionsの「build」実行結果から成果物 `ClipNote-win-x64`（単一exe、インストール不要）をダウンロードできます（連携アプリの権限不足でワークフロー自体は未pushです）。実装範囲、保存形式の逸脱、会社PCでの確認チェックリストは [docs/MVP.md](docs/MVP.md) を参照してください。Windows実機での動作は未検証です。
+要件定義0.2に基づく**MVP試作版**があります。GitHub Actionsの「build」実行結果から成果物 `ClipNote-win-x64`（単一exe、インストール不要）をダウンロードできます（CI有効化済み、初回実行成功）。実装範囲、保存形式の逸脱、会社PCでの確認チェックリストは [docs/MVP.md](docs/MVP.md) を参照してください。Windows実機での動作は未検証です。
 
 ## 背景（解決したい課題）
 
