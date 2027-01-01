@@ -16,4 +16,4 @@
 - 仕様を変えたら REQUIREMENTS.md を更新し、版と変更理由を記録する
 
 ## 現在の作業
-REQUIREMENTS.md 0.2 に沿って試作を進める。実装前に、9章の会社PC確認事項のうち試作で検証できるものを洗い出す。
+REQUIREMENTS.md 0.2 に沿ったMVP試作版を実装済み（[docs/MVP.md](docs/MVP.md)）。会社PCでの動作確認結果を待って改善する。保存形式は試作としてDPAPI暗号化JSONであり、本番では暗号化SQLiteへ移行する（要件F12）。

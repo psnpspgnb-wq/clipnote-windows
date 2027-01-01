@@ -4,7 +4,7 @@ Windows 11で使う、本人専用のポータブルなクリップボード管�
 
 ## 現在の状態
 
-要件定義の第2版（0.2）の段階で、ソースコードはまだありません。別AIによるレビュー（GitHub高スター既存ソフト、Windows技術・セキュリティ、SNS・レビュー調査）を反映済みです。
+要件定義0.2に基づく**MVP試作版**があります。GitHub Actionsの「build」実行結果から成果物 `ClipNote-win-x64`（単一exe、インストール不要）をダウンロードできます。実装範囲、保存形式の逸脱、会社PCでの確認チェックリストは [docs/MVP.md](docs/MVP.md) を参照してください。Windows実機での動作は未検証です。
 
 ## 背景（解決したい課題）
 
@@ -39,12 +39,19 @@ Windows標準のクリップボード履歴（Win+V）には、業務で使う�
 ## ドキュメント
 
 - [REQUIREMENTS.md](REQUIREMENTS.md)：要件定義書（機能、画面案、技術構成案、リスク、未決定事項）
+- [docs/MVP.md](docs/MVP.md)：試作版の実装範囲、入手方法、会社PC確認チェックリスト、既知の制限
 - [AGENTS.md](AGENTS.md)：このリポジトリを扱うAIへの指示
+
+## ビルド
+
+- Coreテスト: `dotnet run --project tests/ClipNote.Core.Tests`
+- アプリのコンパイル確認: `dotnet build src/ClipNote`（Linuxでも可）
+- exe生成: GitHub Actions（windows-latest）が自己完結型単一ファイルで発行し、成果物として保存します。手元では `dotnet publish src/ClipNote -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`
 
 ## 進め方
 
 1. 要件定義（0.2まで完了）
 2. 別のAIによるUI・UX・機能のレビュー（完了、0.2に反映）
 3. 依頼者が採否を決めて要件を更新（完了）
-4. 試作と会社PCでの動作確認
+4. 試作と会社PCでの動作確認（試作版あり、会社PC確認待ち）
 5. 改善
