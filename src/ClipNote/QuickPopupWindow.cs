@@ -207,6 +207,7 @@ internal sealed class QuickPopupWindow : Window
                 using var ms = new MemoryStream(bytes);
                 image.BeginInit();
                 image.CacheOption = BitmapCacheOption.OnLoad;
+                image.DecodePixelWidth = 800; // preview only; cap decode memory
                 image.StreamSource = ms;
                 image.EndInit();
                 image.Freeze();

@@ -49,6 +49,7 @@ internal sealed class AppController : IDisposable
     private readonly SemaphoreSlim _ocrGate = new(1, 1);
 
     private QuickPopupWindow? _popup;
+    private AnnotationOverlayWindow? _annotation;
     private ManagementWindow? _management;
     private IntPtr _targetWindow;
     private bool _ignoreNextCopy;
@@ -89,6 +90,7 @@ internal sealed class AppController : IDisposable
         {
             if (id == MessageWindow.HotkeyPopupId) ShowPopup();
             else if (id == MessageWindow.HotkeyCaptureId) StartCapture();
+            else if (id == MessageWindow.HotkeyAnnotationId) ToggleAnnotation();
         };
         _doubleTapHook.Triggered += TogglePopup;
         _doubleTapHook.Suppressed = () => SuppressDoubleTap;
@@ -112,6 +114,7 @@ internal sealed class AppController : IDisposable
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("履歴を開く", null, (_, _) => ShowPopup());
         menu.Items.Add("範囲キャプチャ＋OCR", null, (_, _) => StartCapture());
+        menu.Items.Add("プレゼン注釈", null, (_, _) => ToggleAnnotation());
         menu.Items.Add("管理・設定", null, (_, _) => ShowManagement());
         menu.Items.Add(new Forms.ToolStripSeparator());
         var pauseItem = new Forms.ToolStripMenuItem("記録を一時停止")
@@ -210,6 +213,36 @@ internal sealed class AppController : IDisposable
         _management.ShowWithFreshTheme();
     }
 
+    /// <summary>Opens/closes the temporary presentation annotation
+    /// overlay (F18). Created on demand and destroyed on close so it
+    /// does not add to resident memory.</summary>
+    public void ToggleAnnotation()
+    {
+        if (_annotation is not null)
+        {
+            _annotation.Close();
+            return;
+        }
+        RememberTarget();
+        _annotation = new AnnotationOverlayWindow(_targetWindow);
+        _annotation.Closed += (_, _) => _annotation = null;
+        _annotation.ShowOverlay();
+    }
+
+    /// <summary>Current memory figures for the settings screen and
+    /// diagnostics. Values are measured at call time, never estimated.</summary>
+    public string MemorySummary()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        process.Refresh();
+        var payload = ClipStore.TotalBytes(Data.Items);
+        return $"メモリ: WorkingSet {MemoryFormat.Bytes(process.WorkingSet64)} / " +
+               $"Private {MemoryFormat.Bytes(process.PrivateMemorySize64)} / " +
+               $"GCヒープ {MemoryFormat.Bytes(GC.GetTotalMemory(false))}\n" +
+               $"履歴: {Data.Items.Count}件 / データ約{MemoryFormat.Bytes(payload)} / " +
+               $"保存ファイル {MemoryFormat.Bytes(Storage.DataFileBytes)}";
+    }
+
     public void RefreshPopup()
     {
         if (_popup is { IsVisible: true }) _popup.Refresh();
@@ -240,6 +273,14 @@ internal sealed class AppController : IDisposable
         if (Data.Items.Remove(item))
         {
             _undoStack.Push(item);
+            // Cap the undo stack so deleted large images do not stay
+            // resident forever.
+            while (_undoStack.Count > 20)
+            {
+                var kept = _undoStack.Take(20).Reverse().ToList();
+                _undoStack.Clear();
+                foreach (var k in kept) _undoStack.Push(k);
+            }
             Save();
         }
     }
@@ -309,9 +350,11 @@ internal sealed class AppController : IDisposable
 
     private string? ApplyHotkeys()
     {
-        var (popupError, captureError) = _messageWindow.RegisterHotkeys(Settings);
+        var (popupError, captureError, annotationError) =
+            _messageWindow.RegisterHotkeys(Settings);
         HotkeyStatus = string.Join("\n",
-            new[] { popupError, captureError }.Where(m => m is not null));
+            new[] { popupError, captureError, annotationError }
+                .Where(m => m is not null));
         return HotkeyStatus.Length > 0 ? HotkeyStatus : null;
     }
 
@@ -701,6 +744,8 @@ internal sealed class AppController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _annotation?.Close();
+        _annotation = null;
         _tray.Visible = false;
         _tray.Dispose();
         _doubleTapHook.Dispose();

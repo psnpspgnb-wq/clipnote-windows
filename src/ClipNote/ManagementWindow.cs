@@ -44,13 +44,16 @@ internal sealed class ManagementWindow : Window
     private TextBox _excludedBox = null!;
     private ComboBox _popupHotkeyBox = null!;
     private ComboBox _captureHotkeyBox = null!;
+    private ComboBox _annotationHotkeyBox = null!;
     private Button _popupRecordButton = null!;
     private Button _captureRecordButton = null!;
+    private Button _annotationRecordButton = null!;
+    private TextBlock _memoryLabel = null!;
     private CheckBox _doubleTapBox = null!;
     private ComboBox _doubleTapKeyBox = null!;
     private TextBlock _settingsStatus = null!;
 
-    private enum RecordTarget { None, Popup, Capture }
+    private enum RecordTarget { None, Popup, Capture, Annotation }
     private RecordTarget _recording = RecordTarget.None;
 
     public ManagementWindow(AppController controller)
@@ -96,9 +99,12 @@ internal sealed class ManagementWindow : Window
         _excludedBox = _theme.MakeTextBox();
         _popupHotkeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _captureHotkeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        _annotationHotkeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _themeBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _popupRecordButton = _theme.MakeButton("キーを記録");
         _captureRecordButton = _theme.MakeButton("キーを記録");
+        _annotationRecordButton = _theme.MakeButton("キーを記録");
+        _memoryLabel = _theme.MakeLabel("", muted: true, size: 11);
         _doubleTapBox = new CheckBox { Content = "修飾キーの2回押しでポップアップを開く", Foreground = _theme.Text };
         _doubleTapKeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _settingsStatus = _theme.MakeLabel("", muted: true);
@@ -362,14 +368,18 @@ internal sealed class ManagementWindow : Window
         {
             _popupHotkeyBox.Items.Add(preset);
             _captureHotkeyBox.Items.Add(preset);
+            _annotationHotkeyBox.Items.Add(preset);
         }
         // Editable so a recorded combination (or empty = disabled) shows.
         _popupHotkeyBox.IsEditable = true;
         _captureHotkeyBox.IsEditable = true;
+        _annotationHotkeyBox.IsEditable = true;
         _popupHotkeyBox.Text = settings.PopupHotkey;
         _captureHotkeyBox.Text = settings.CaptureHotkey;
+        _annotationHotkeyBox.Text = settings.AnnotationHotkey;
         _popupRecordButton.Click += (_, _) => StartRecording(RecordTarget.Popup);
         _captureRecordButton.Click += (_, _) => StartRecording(RecordTarget.Capture);
+        _annotationRecordButton.Click += (_, _) => StartRecording(RecordTarget.Annotation);
 
         foreach (var (label, value) in new[]
                  {
@@ -407,6 +417,12 @@ internal sealed class ManagementWindow : Window
         panel.Children.Add(HotkeyRow(_popupHotkeyBox, _popupRecordButton));
         panel.Children.Add(_theme.MakeLabel("範囲キャプチャキー"));
         panel.Children.Add(HotkeyRow(_captureHotkeyBox, _captureRecordButton));
+        panel.Children.Add(_theme.MakeLabel("プレゼン注釈キー（レーザー／ペン／枠／スポットライト）"));
+        panel.Children.Add(HotkeyRow(_annotationHotkeyBox, _annotationRecordButton));
+        panel.Children.Add(_theme.MakeLabel(
+            "注釈は一時的で保存されません。画面共有にも映ります。" +
+            "PowerPoint標準キー（Ctrl+L/P/E/A）と競合しない初期値です。",
+            muted: true, size: 11));
         panel.Children.Add(_theme.MakeLabel(
             "「キーを記録」を押してから実際にキーを押すと記録します" +
             "（修飾キー必須、Escで取消、Backspaceで無効化）。" +
@@ -443,6 +459,14 @@ internal sealed class ManagementWindow : Window
         apply.Click += (_, _) => ApplySettings();
         panel.Children.Add(apply);
         panel.Children.Add(_settingsStatus);
+        _memoryLabel.Text = _controller.MemorySummary();
+        _memoryLabel.Margin = new Thickness(0, 14, 0, 2);
+        panel.Children.Add(_memoryLabel);
+        var memoryRefresh = _theme.MakeButton("メモリ表示を更新");
+        memoryRefresh.HorizontalAlignment = HorizontalAlignment.Left;
+        memoryRefresh.Click += (_, _) =>
+            _memoryLabel.Text = _controller.MemorySummary();
+        panel.Children.Add(memoryRefresh);
         panel.Children.Add(_theme.MakeLabel(
             "保存先: " + _controller.Storage.DataPath +
             "（DPAPI暗号化。試作版の保存形式です）", muted: true, size: 11));
@@ -464,8 +488,7 @@ internal sealed class ManagementWindow : Window
         StopRecording();
         _recording = target;
         _controller.SuppressDoubleTap = true;
-        var button = target == RecordTarget.Popup
-            ? _popupRecordButton : _captureRecordButton;
+        var button = RecordButton(target);
         button.Content = "キーを押してください…（Esc取消）";
         button.Focus();
         Keyboard.Focus(button);
@@ -477,6 +500,7 @@ internal sealed class ManagementWindow : Window
         _controller.SuppressDoubleTap = false;
         _popupRecordButton.Content = "キーを記録";
         _captureRecordButton.Content = "キーを記録";
+        _annotationRecordButton.Content = "キーを記録";
     }
 
     private void OnRecordingKeyDown(object sender, KeyEventArgs e)
@@ -490,8 +514,12 @@ internal sealed class ManagementWindow : Window
             _settingsStatus.Text = "キー記録を取り消しました。";
             return;
         }
-        var box = _recording == RecordTarget.Popup
-            ? _popupHotkeyBox : _captureHotkeyBox;
+        var box = _recording switch
+        {
+            RecordTarget.Popup => _popupHotkeyBox,
+            RecordTarget.Capture => _captureHotkeyBox,
+            _ => _annotationHotkeyBox,
+        };
         if (key == Key.Back)
         {
             box.Text = "";
@@ -504,8 +532,7 @@ internal sealed class ManagementWindow : Window
             or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
         {
             var preview = ModifierPreview();
-            var button = _recording == RecordTarget.Popup
-                ? _popupRecordButton : _captureRecordButton;
+            var button = RecordButton(_recording);
             button.Content = preview.Length > 0 ? preview + "+…" : "キーを押してください…（Esc取消）";
             return;
         }
@@ -528,6 +555,13 @@ internal sealed class ManagementWindow : Window
             $"「{recorded}」を記録しました。「設定を適用」で反映されます。";
     }
 
+    private Button RecordButton(RecordTarget target) => target switch
+    {
+        RecordTarget.Popup => _popupRecordButton,
+        RecordTarget.Capture => _captureRecordButton,
+        _ => _annotationRecordButton,
+    };
+
     private static string ModifierPreview()
     {
         var modifiers = Keyboard.Modifiers;
@@ -543,8 +577,13 @@ internal sealed class ManagementWindow : Window
     {
         var popupHotkey = _popupHotkeyBox.Text.Trim();
         var captureHotkey = _captureHotkeyBox.Text.Trim();
+        var annotationHotkey = _annotationHotkeyBox.Text.Trim();
         foreach (var (text, label) in new[]
-                 { (popupHotkey, "呼び出しキー"), (captureHotkey, "範囲キャプチャキー") })
+                 {
+                     (popupHotkey, "呼び出しキー"),
+                     (captureHotkey, "範囲キャプチャキー"),
+                     (annotationHotkey, "注釈キー"),
+                 })
         {
             if (text.Length > 0 && !HotkeySpec.TryParse(text, out _))
             {
@@ -553,10 +592,12 @@ internal sealed class ManagementWindow : Window
                 return;
             }
         }
-        if (popupHotkey.Length > 0 &&
-            string.Equals(popupHotkey, captureHotkey, StringComparison.OrdinalIgnoreCase))
+        var hotkeys = new[] { popupHotkey, captureHotkey, annotationHotkey }
+            .Where(h => h.Length > 0).ToList();
+        if (hotkeys.Count != hotkeys
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count())
         {
-            _settingsStatus.Text = "呼び出しキーと範囲キャプチャキーが同じです。";
+            _settingsStatus.Text = "同じキーが複数設定されています。";
             return;
         }
         var settings = _controller.Settings;
@@ -566,6 +607,7 @@ internal sealed class ManagementWindow : Window
             settings.Theme = (ThemePreference)themeItem.Tag;
         settings.PopupHotkey = popupHotkey;
         settings.CaptureHotkey = captureHotkey;
+        settings.AnnotationHotkey = annotationHotkey;
         settings.DoubleTapEnabled = _doubleTapBox.IsChecked == true;
         if (_doubleTapKeyBox.SelectedItem is ComboBoxItem doubleTapItem)
             settings.DoubleTapKey = (DoubleTapModifier)doubleTapItem.Tag;

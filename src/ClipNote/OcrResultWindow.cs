@@ -36,6 +36,7 @@ internal sealed class OcrResultWindow : Window
             using var ms = new MemoryStream(bytes);
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = 1200; // preview only; cap decode memory
             bitmap.StreamSource = ms;
             bitmap.EndInit();
             bitmap.Freeze();

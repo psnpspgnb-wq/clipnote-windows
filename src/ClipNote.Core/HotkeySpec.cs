@@ -14,7 +14,7 @@ public sealed record HotkeySpec(uint Modifiers, uint VirtualKey, string Display)
     {
         "Ctrl+Alt+V", "Ctrl+Alt+S", "Ctrl+Alt+C", "Ctrl+Alt+X",
         "Ctrl+Shift+V", "Ctrl+Shift+S", "Alt+V", "Alt+S",
-        "Ctrl+Alt+Space", "Win+Alt+V", "Win+Alt+S",
+        "Ctrl+Alt+Space", "Ctrl+Alt+P", "Win+Alt+V", "Win+Alt+S",
     };
 
     public static bool TryParse(string? text, out HotkeySpec spec)

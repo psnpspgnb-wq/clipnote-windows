@@ -162,6 +162,39 @@ internal static class NativeMethods
         }
     }
 
+    // ---- window extended styles / cursor (annotation overlay) ----
+    public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_TRANSPARENT = 0x00000020;
+    public const int WS_EX_TOOLWINDOW = 0x00000080;
+    public const int WS_EX_NOACTIVATE = 0x08000000;
+    public const int WS_EX_LAYERED = 0x00080000;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    public static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    public static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr newLong);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetCursorPos(out POINT point);
+
+    /// <summary>Sends a single key press (down+up) to the focused window.
+    /// Used to forward slide-advance keys from the annotation overlay.
+    /// Returns false when injection is blocked (e.g. UIPI).</summary>
+    public static bool SendKey(ushort virtualKey)
+    {
+        var inputs = new[] { Key(virtualKey, false), Key(virtualKey, true) };
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+    }
+
     /// <summary>Reads a DWORD clipboard format value (e.g. CanIncludeInClipboardHistory).
     /// Returns null when the format is absent or unreadable.</summary>
     public static uint? ReadClipboardDword(uint format)

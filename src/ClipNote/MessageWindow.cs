@@ -10,6 +10,7 @@ internal sealed class MessageWindow : IDisposable
 {
     public const int HotkeyPopupId = 1;
     public const int HotkeyCaptureId = 2;
+    public const int HotkeyAnnotationId = 3;
 
     private readonly HwndSource _source;
     public IntPtr Handle => _source.Handle;
@@ -44,15 +45,18 @@ internal sealed class MessageWindow : IDisposable
         return IntPtr.Zero;
     }
 
-    /// <summary>Registers both hotkeys. Returns an error message per failed hotkey,
-    /// or null entries on success. (popupError, captureError)</summary>
-    public (string? PopupError, string? CaptureError) RegisterHotkeys(AppSettings settings)
+    /// <summary>Registers all hotkeys. Returns an error message per failed
+    /// hotkey, or null entries on success.</summary>
+    public (string? PopupError, string? CaptureError, string? AnnotationError)
+        RegisterHotkeys(AppSettings settings)
     {
         NativeMethods.UnregisterHotKey(Handle, HotkeyPopupId);
         NativeMethods.UnregisterHotKey(Handle, HotkeyCaptureId);
+        NativeMethods.UnregisterHotKey(Handle, HotkeyAnnotationId);
         return (
             Register(HotkeyPopupId, settings.PopupHotkey, "呼び出しキー"),
-            Register(HotkeyCaptureId, settings.CaptureHotkey, "キャプチャキー"));
+            Register(HotkeyCaptureId, settings.CaptureHotkey, "キャプチャキー"),
+            Register(HotkeyAnnotationId, settings.AnnotationHotkey, "注釈キー"));
     }
 
     private string? Register(int id, string text, string label)
@@ -70,6 +74,7 @@ internal sealed class MessageWindow : IDisposable
     {
         NativeMethods.UnregisterHotKey(Handle, HotkeyPopupId);
         NativeMethods.UnregisterHotKey(Handle, HotkeyCaptureId);
+        NativeMethods.UnregisterHotKey(Handle, HotkeyAnnotationId);
         NativeMethods.RemoveClipboardFormatListener(Handle);
         _source.Dispose();
     }

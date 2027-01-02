@@ -256,5 +256,71 @@ Eq(new Rgb(0x00, 0x78, 0xD7),
     new Rgb(0x00, 0x78, 0xD7).AdjustedForBackground(darkBackground: false),
     "mid accent unchanged");
 
+
+// --- annotation state (F18) ---
+var anno = new AnnotationState();
+Eq(AnnotationTool.Laser, anno.Tool, "annotation starts as laser");
+Check(anno.IsClickThrough, "laser is click-through");
+Check(anno.SelectToolByDigit(2), "digit 2 selects a tool");
+Eq(AnnotationTool.Pen, anno.Tool, "digit 2 is pen");
+Check(!anno.IsClickThrough, "pen is not click-through");
+Check(anno.SelectToolByDigit(7), "digit 7 selects a tool");
+Eq(AnnotationTool.Spotlight, anno.Tool, "digit 7 is spotlight");
+Check(anno.IsClickThrough, "spotlight is click-through");
+Check(!anno.SelectToolByDigit(0), "digit 0 rejected");
+Check(!anno.SelectToolByDigit(8), "digit 8 rejected");
+Check(anno.SelectColorByKey('g', shift: false), "color key G accepted");
+Eq("緑", anno.Color.Name, "color key G is green");
+Eq(AnnotationTool.Spotlight, anno.Tool, "plain color key keeps tool");
+Check(anno.SelectColorByKey('Y', shift: true), "shift color key accepted");
+Eq("黄", anno.Color.Name, "shift+Y is yellow");
+Eq(AnnotationTool.Highlighter, anno.Tool, "shift+color switches to highlighter");
+Check(!anno.SelectColorByKey('Z', shift: false), "unknown color key rejected");
+Eq(AnnotationPalette.HighlighterAlpha, anno.EffectiveAlpha, "highlighter alpha");
+Check(anno.EffectiveWidth > anno.Width, "highlighter wider than pen");
+anno.SelectTool(AnnotationTool.Pen);
+Eq((byte)0xFF, anno.EffectiveAlpha, "pen alpha opaque");
+var widthBefore = anno.WidthIndex;
+anno.CycleWidth(1); anno.CycleWidth(1); anno.CycleWidth(1);
+Eq(widthBefore, anno.WidthIndex, "width cycles through 3 steps");
+anno.CycleWidth(-1);
+Eq((widthBefore + 2) % 3, anno.WidthIndex, "width cycles backwards");
+Check(!anno.UndoStroke(), "undo with no strokes is false");
+Check(!anno.AddStroke(), "stroke under cap keeps oldest");
+Check(anno.UndoStroke(), "undo removes stroke");
+Eq(0, anno.StrokeCount, "stroke count after undo");
+var capped = new AnnotationState();
+var dropped = false;
+for (var i = 0; i < AnnotationPalette.MaxStrokes + 5; i++)
+    dropped = capped.AddStroke() || dropped;
+Check(dropped, "stroke cap drops oldest");
+Eq(AnnotationPalette.MaxStrokes, capped.StrokeCount, "stroke count capped");
+capped.ClearStrokes();
+Eq(0, capped.StrokeCount, "clear strokes");
+Eq("Ctrl+Alt+P", new AppSettings().AnnotationHotkey, "annotation hotkey default");
+
+// --- annotation geometry ---
+var dim = AnnotationGeometry.SpotlightDimRects(1000, 800, 500, 400, 160);
+Eq(4, dim.Count, "spotlight center gives 4 dim rects");
+Check(dim.All(r => r.Width > 0 && r.Height > 0), "dim rects positive");
+var corner = AnnotationGeometry.SpotlightDimRects(1000, 800, 0, 0, 160);
+Check(corner.Count < 4, "spotlight at corner omits empty rects");
+Check(corner.All(r => r.X >= 0 && r.Y >= 0 &&
+    r.X + r.Width <= 1000 && r.Y + r.Height <= 800), "dim rects clamped");
+var head = AnnotationGeometry.ArrowHead(0, 0, 100, 0, 4);
+Check(head.X1 < 100 && head.Y1 != 0, "arrow head wing 1 behind tip");
+Check(Math.Abs(head.Y1 + head.Y2) < 0.001, "arrow head symmetric");
+var zeroHead = AnnotationGeometry.ArrowHead(5, 5, 5, 5, 4);
+Eq(5.0, zeroHead.X1, "zero-length arrow head at tip");
+Check(AnnotationGeometry.ShouldKeepPoint(0, 0, 3, 0), "point thinning keeps far point");
+Check(!AnnotationGeometry.ShouldKeepPoint(0, 0, 1, 1), "point thinning drops near point");
+
+// --- memory format ---
+Eq("0 B", MemoryFormat.Bytes(0), "bytes format B");
+Eq("1.5 KB", MemoryFormat.Bytes(1536), "bytes format KB");
+Eq("2.0 MB", MemoryFormat.Bytes(2 * 1024 * 1024), "bytes format MB");
+Eq("1.50 GB", MemoryFormat.Bytes(1536L * 1024 * 1024), "bytes format GB");
+Eq("0 B", MemoryFormat.Bytes(-5), "bytes format negative clamped");
+
 Console.WriteLine($"--- {checks - failures}/{checks} passed");
 return failures == 0 ? 0 : 1;

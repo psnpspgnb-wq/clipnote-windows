@@ -109,6 +109,10 @@ public sealed class AppSettings
     public string PopupHotkey { get; set; } = "Ctrl+Alt+V";
     /// <summary>Empty string disables the hotkey.</summary>
     public string CaptureHotkey { get; set; } = "Ctrl+Alt+S";
+    /// <summary>Presentation annotation overlay (F18). Empty disables.
+    /// Ctrl+Alt+P avoids PowerPoint slideshow keys (Ctrl+L/P/E/A are
+    /// single-Ctrl) and PowerToys ZoomIt (Ctrl+1/2).</summary>
+    public string AnnotationHotkey { get; set; } = "Ctrl+Alt+P";
     public ThemePreference Theme { get; set; } = ThemePreference.System;
     /// <summary>Open the popup by double-tapping a modifier key.
     /// Off by default: it needs a low-level keyboard hook.</summary>
