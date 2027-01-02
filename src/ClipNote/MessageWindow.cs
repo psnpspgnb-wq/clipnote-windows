@@ -57,6 +57,7 @@ internal sealed class MessageWindow : IDisposable
 
     private string? Register(int id, string text, string label)
     {
+        if (string.IsNullOrWhiteSpace(text)) return null; // disabled
         if (!HotkeySpec.TryParse(text, out var spec))
             return $"{label}「{text}」を解釈できません。設定で選び直してください。";
         return NativeMethods.RegisterHotKey(Handle, id, spec.Modifiers, spec.VirtualKey)

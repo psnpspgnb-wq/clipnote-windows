@@ -95,10 +95,25 @@ public sealed class ClipItem
         JsonSerializer.Deserialize<ClipItem>(JsonSerializer.Serialize(this, JsonOptions.Default), JsonOptions.Default)!;
 }
 
+/// <summary>Light/dark preference. System follows the Windows setting.</summary>
+public enum ThemePreference
+{
+    System,
+    Light,
+    Dark,
+}
+
 public sealed class AppSettings
 {
+    /// <summary>Empty string disables the hotkey.</summary>
     public string PopupHotkey { get; set; } = "Ctrl+Alt+V";
+    /// <summary>Empty string disables the hotkey.</summary>
     public string CaptureHotkey { get; set; } = "Ctrl+Alt+S";
+    public ThemePreference Theme { get; set; } = ThemePreference.System;
+    /// <summary>Open the popup by double-tapping a modifier key.
+    /// Off by default: it needs a low-level keyboard hook.</summary>
+    public bool DoubleTapEnabled { get; set; }
+    public DoubleTapModifier DoubleTapKey { get; set; } = DoubleTapModifier.Ctrl;
     /// <summary>0 = unlimited.</summary>
     public int RetentionDays { get; set; } = 90;
     public long CapacityBytes { get; set; } = 2L * 1024 * 1024 * 1024;

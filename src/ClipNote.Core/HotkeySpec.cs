@@ -44,6 +44,68 @@ public sealed record HotkeySpec(uint Modifiers, uint VirtualKey, string Display)
         return true;
     }
 
+    /// <summary>Builds a canonical hotkey string (e.g. "Ctrl+Alt+V") from a
+    /// recorded key press, PowerToys "record shortcut" style. Returns null
+    /// when the combination is not usable as a global hotkey: no modifier,
+    /// a modifier key itself, or an unsupported key.</summary>
+    public static string? FromKeys(
+        bool ctrl, bool alt, bool shift, bool win, uint virtualKey)
+    {
+        if (!ctrl && !alt && !shift && !win) return null;
+        if (KeyName(virtualKey) is not { } key) return null;
+        var parts = new List<string>();
+        if (win) parts.Add("Win");
+        if (ctrl) parts.Add("Ctrl");
+        if (alt) parts.Add("Alt");
+        if (shift) parts.Add("Shift");
+        parts.Add(key);
+        return string.Join("+", parts);
+    }
+
+    /// <summary>Canonical display name for a virtual-key code, or null when
+    /// the key cannot be part of a recorded hotkey (modifiers, Esc, IME and
+    /// other special keys).</summary>
+    public static string? KeyName(uint vk)
+    {
+        if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))
+            return ((char)vk).ToString();
+        if (vk is >= 0x70 and <= 0x87) return "F" + (vk - 0x70 + 1); // F1-F24
+        if (vk is >= 0x60 and <= 0x69) return "Num" + (vk - 0x60);   // numpad
+        return vk switch
+        {
+            0x20 => "Space",
+            0x09 => "Tab",
+            0x0D => "Enter",
+            0x2D => "Insert",
+            0x2E => "Delete",
+            0x24 => "Home",
+            0x23 => "End",
+            0x21 => "PageUp",
+            0x22 => "PageDown",
+            0x25 => "Left",
+            0x26 => "Up",
+            0x27 => "Right",
+            0x28 => "Down",
+            0x6A => "NumMultiply",
+            0x6B => "NumAdd",
+            0x6D => "NumSubtract",
+            0x6E => "NumDecimal",
+            0x6F => "NumDivide",
+            0xBA => "Semicolon",
+            0xBB => "Equal",
+            0xBC => "Comma",
+            0xBD => "Minus",
+            0xBE => "Period",
+            0xBF => "Slash",
+            0xC0 => "BackQuote",
+            0xDB => "BracketLeft",
+            0xDC => "Backslash",
+            0xDD => "BracketRight",
+            0xDE => "Quote",
+            _ => null,
+        };
+    }
+
     private static bool TryKey(string part, out uint vk)
     {
         vk = 0;
@@ -73,9 +135,31 @@ public sealed record HotkeySpec(uint Modifiers, uint VirtualKey, string Display)
             "up" => 0x26,
             "right" => 0x27,
             "down" => 0x28,
+            "nummultiply" => 0x6A,
+            "numadd" => 0x6B,
+            "numsubtract" => 0x6D,
+            "numdecimal" => 0x6E,
+            "numdivide" => 0x6F,
+            "semicolon" => 0xBA,
+            "equal" => 0xBB,
+            "comma" => 0xBC,
+            "minus" => 0xBD,
+            "period" => 0xBE,
+            "slash" => 0xBF,
+            "backquote" => 0xC0,
+            "bracketleft" => 0xDB,
+            "backslash" => 0xDC,
+            "bracketright" => 0xDD,
+            "quote" => 0xDE,
             _ => 0,
         };
         if (vk != 0) return true;
+        if (part.Length == 4 && part.StartsWith("Num", StringComparison.OrdinalIgnoreCase) &&
+            part[3] is >= '0' and <= '9')
+        {
+            vk = (uint)(0x60 + (part[3] - '0'));
+            return true;
+        }
         if (part.Length >= 2 && (part[0] == 'F' || part[0] == 'f') &&
             int.TryParse(part[1..], out var n) && n is >= 1 and <= 24)
         {

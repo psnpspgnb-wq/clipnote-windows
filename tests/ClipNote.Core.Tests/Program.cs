@@ -166,5 +166,95 @@ Eq("a.txt, b.png",
         .DisplayTitle.Replace('\\', '/').Replace("C:/x/", "").Replace("C:/y/", ""),
     "file paths title");
 
+
+// --- hotkey recording (key press -> canonical string) ---
+Eq("Ctrl+Alt+V", HotkeySpec.FromKeys(true, true, false, false, 'V'),
+    "record Ctrl+Alt+V");
+Eq("Ctrl+Shift+F5", HotkeySpec.FromKeys(true, false, true, false, 0x74),
+    "record Ctrl+Shift+F5");
+Eq("Win+Alt+Space", HotkeySpec.FromKeys(false, true, false, true, 0x20),
+    "record Win+Alt+Space");
+Eq("Ctrl+Semicolon", HotkeySpec.FromKeys(true, false, false, false, 0xBA),
+    "record Ctrl+Semicolon");
+Eq("Alt+Num1", HotkeySpec.FromKeys(false, true, false, false, 0x61),
+    "record Alt+Num1");
+Check(HotkeySpec.FromKeys(false, false, false, false, 'V') is null,
+    "record without modifier rejected");
+Check(HotkeySpec.FromKeys(true, false, false, false, 0x11) is null,
+    "record modifier itself rejected");
+Check(HotkeySpec.FromKeys(true, false, false, false, 0x1B) is null,
+    "record Esc rejected");
+Check(HotkeySpec.FromKeys(true, false, false, false, 0x5B) is null,
+    "record Win key itself rejected");
+foreach (var recorded in new[]
+         { "Ctrl+Alt+V", "Ctrl+Shift+F5", "Win+Alt+Space", "Ctrl+Semicolon",
+           "Alt+Num1", "Ctrl+Alt+PageDown", "Shift+BracketLeft" })
+    Check(HotkeySpec.TryParse(recorded, out _), $"recorded hotkey parses: {recorded}");
+Check(HotkeySpec.TryParse("Ctrl+Alt+Num0", out var hkNum) && hkNum.VirtualKey == 0x60,
+    "parse Num0 virtual key");
+
+// --- double-tap detector ---
+bool Tap(DoubleTapDetector d, int vk, long downAt, long upAt)
+{
+    d.OnKeyDown(vk, downAt);
+    return d.OnKeyUp(vk, upAt);
+}
+var ctrl = new DoubleTapDetector(DoubleTapModifier.Ctrl);
+Check(!Tap(ctrl, 0xA2, 0, 80), "double-tap first tap does not fire");
+Check(Tap(ctrl, 0xA2, 200, 280), "double-tap second tap fires");
+Check(!Tap(ctrl, 0xA2, 400, 480), "double-tap resets after firing");
+
+var slow = new DoubleTapDetector(DoubleTapModifier.Ctrl);
+Tap(slow, 0x11, 0, 80);
+Check(!Tap(slow, 0x11, 600, 680), "double-tap gap over 400ms does not fire");
+Check(Tap(slow, 0x11, 800, 880), "double-tap re-arms after slow tap");
+
+var chord = new DoubleTapDetector(DoubleTapModifier.Ctrl);
+Tap(chord, 0xA2, 0, 80);
+chord.OnKeyDown(0xA2, 200);
+chord.OnKeyDown('C', 220); // Ctrl+C chord interrupts
+chord.OnKeyUp('C', 260);
+Check(!chord.OnKeyUp(0xA2, 300), "double-tap chord does not fire");
+Check(!Tap(chord, 0xA2, 400, 480), "double-tap chord voids first tap");
+
+var otherMod = new DoubleTapDetector(DoubleTapModifier.Ctrl);
+Tap(otherMod, 0xA2, 0, 80);
+otherMod.OnKeyDown(0xA0, 200); // Shift in between
+otherMod.OnKeyUp(0xA0, 260);
+Check(!Tap(otherMod, 0xA2, 320, 400), "double-tap other modifier resets");
+
+var longPress = new DoubleTapDetector(DoubleTapModifier.Shift);
+Tap(longPress, 0xA0, 0, 80);
+Check(!Tap(longPress, 0xA0, 200, 900), "double-tap long press does not fire");
+Check(!Tap(longPress, 0xA0, 1000, 1080), "double-tap long press voids first tap");
+
+var alt = new DoubleTapDetector(DoubleTapModifier.Alt);
+Tap(alt, 0xA4, 0, 60);
+Check(Tap(alt, 0xA5, 180, 240), "double-tap left then right Alt fires");
+Check(!Tap(alt, 0xA2, 300, 360), "double-tap ignores non-target modifier");
+
+var repeat = new DoubleTapDetector(DoubleTapModifier.Ctrl);
+repeat.OnKeyDown(0xA2, 0);
+repeat.OnKeyDown(0xA2, 50); // auto-repeat
+Check(!repeat.OnKeyUp(0xA2, 90), "double-tap auto-repeat counts as one tap");
+Check(Tap(repeat, 0xA2, 200, 280), "double-tap after auto-repeat fires");
+
+// --- accent color ---
+Eq(new Rgb(0x00, 0x78, 0xD7), Rgb.FromArgbDword(0xFF0078D7),
+    "accent from DWM ARGB");
+Eq(new Rgb(0x00, 0x78, 0xD7), Rgb.FromAbgrDword(0xFFD77800),
+    "accent from registry ABGR");
+Check(new Rgb(0x4C, 0xC2, 0xFF).PreferBlackText, "light accent prefers black text");
+Check(!new Rgb(0x00, 0x67, 0xC0).PreferBlackText, "dark accent prefers white text");
+Eq(new Rgb(128, 128, 128),
+    new Rgb(0, 0, 0).Blend(new Rgb(255, 255, 255), 0.5), "blend midpoint");
+Check(new Rgb(0x10, 0x10, 0x10).AdjustedForBackground(darkBackground: true).Luminance > 90,
+    "dark accent lightened for dark background");
+Check(new Rgb(0xF0, 0xF0, 0xF0).AdjustedForBackground(darkBackground: false).Luminance < 210,
+    "light accent darkened for light background");
+Eq(new Rgb(0x00, 0x78, 0xD7),
+    new Rgb(0x00, 0x78, 0xD7).AdjustedForBackground(darkBackground: false),
+    "mid accent unchanged");
+
 Console.WriteLine($"--- {checks - failures}/{checks} passed");
 return failures == 0 ? 0 : 1;

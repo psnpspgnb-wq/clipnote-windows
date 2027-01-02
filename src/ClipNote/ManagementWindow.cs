@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
 using ClipNote.Core;
 using Forms = System.Windows.Forms;
 
@@ -13,34 +15,43 @@ namespace ClipNote.App;
 internal sealed class ManagementWindow : Window
 {
     private readonly AppController _controller;
-    private readonly Theme _theme;
+    private Theme _theme;
+    private TabControl _tabs = null!;
 
     // history tab
-    private readonly ListBox _historyList;
-    private readonly TextBox _titleBox;
-    private readonly TextBox _folderBox;
-    private readonly TextBox _tagsBox;
-    private readonly TextBox _bodyBox;
-    private readonly CheckBox _pinBox;
-    private readonly TextBlock _usageLabel;
+    private ListBox _historyList = null!;
+    private TextBox _titleBox = null!;
+    private TextBox _folderBox = null!;
+    private TextBox _tagsBox = null!;
+    private TextBox _bodyBox = null!;
+    private CheckBox _pinBox = null!;
+    private TextBlock _usageLabel = null!;
 
     // snippet tab
-    private readonly ListBox _snippetList;
-    private readonly TextBox _snippetName;
-    private readonly TextBox _snippetGroup;
-    private readonly TextBox _snippetKeywords;
-    private readonly TextBox _snippetBody;
+    private ListBox _snippetList = null!;
+    private TextBox _snippetName = null!;
+    private TextBox _snippetGroup = null!;
+    private TextBox _snippetKeywords = null!;
+    private TextBox _snippetBody = null!;
     private ClipItem? _editingSnippet;
 
     // settings tab
-    private readonly ComboBox _retentionBox;
-    private readonly CheckBox _ocrBox;
-    private readonly CheckBox _autoStartBox;
-    private readonly CheckBox _pauseBox;
-    private readonly TextBox _excludedBox;
-    private readonly ComboBox _popupHotkeyBox;
-    private readonly ComboBox _captureHotkeyBox;
-    private readonly TextBlock _settingsStatus;
+    private ComboBox _retentionBox = null!;
+    private ComboBox _themeBox = null!;
+    private CheckBox _ocrBox = null!;
+    private CheckBox _autoStartBox = null!;
+    private CheckBox _pauseBox = null!;
+    private TextBox _excludedBox = null!;
+    private ComboBox _popupHotkeyBox = null!;
+    private ComboBox _captureHotkeyBox = null!;
+    private Button _popupRecordButton = null!;
+    private Button _captureRecordButton = null!;
+    private CheckBox _doubleTapBox = null!;
+    private ComboBox _doubleTapKeyBox = null!;
+    private TextBlock _settingsStatus = null!;
+
+    private enum RecordTarget { None, Popup, Capture }
+    private RecordTarget _recording = RecordTarget.None;
 
     public ManagementWindow(AppController controller)
     {
@@ -52,6 +63,18 @@ internal sealed class ManagementWindow : Window
         Height = 620;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
+        BuildUi();
+        PreviewKeyDown += OnRecordingKeyDown;
+        RefreshAll();
+    }
+
+
+    /// <summary>(Re)builds all controls with the controller's current theme,
+    /// so Windows light/dark and accent changes apply on the next open.</summary>
+    private void BuildUi()
+    {
+        _theme = _controller.Theme;
+        _theme.ApplyTo(this);
         _historyList = _theme.MakeListBox();
         _titleBox = _theme.MakeTextBox();
         _folderBox = _theme.MakeTextBox();
@@ -73,22 +96,45 @@ internal sealed class ManagementWindow : Window
         _excludedBox = _theme.MakeTextBox();
         _popupHotkeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _captureHotkeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        _themeBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        _popupRecordButton = _theme.MakeButton("キーを記録");
+        _captureRecordButton = _theme.MakeButton("キーを記録");
+        _doubleTapBox = new CheckBox { Content = "修飾キーの2回押しでポップアップを開く", Foreground = _theme.Text };
+        _doubleTapKeyBox = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         _settingsStatus = _theme.MakeLabel("", muted: true);
 
-        var tabs = new TabControl
+        _tabs = new TabControl
         {
             Background = _theme.Background,
             Foreground = _theme.Text,
             BorderBrush = _theme.Border,
         };
-        tabs.Items.Add(new TabItem { Header = "履歴", Content = BuildHistoryTab() });
-        tabs.Items.Add(new TabItem { Header = "定型文", Content = BuildSnippetTab() });
-        tabs.Items.Add(new TabItem { Header = "設定", Content = BuildSettingsTab() });
-        Content = tabs;
+        _tabs.Items.Add(new TabItem { Header = "履歴", Content = BuildHistoryTab() });
+        _tabs.Items.Add(new TabItem { Header = "定型文", Content = BuildSnippetTab() });
+        _tabs.Items.Add(new TabItem { Header = "設定", Content = BuildSettingsTab() });
+        Content = _tabs;
 
         _historyList.SelectionChanged += (_, _) => LoadHistorySelection();
         _snippetList.SelectionChanged += (_, _) => LoadSnippetSelection();
-        RefreshAll();
+    }
+
+    /// <summary>Shows the window, rebuilding it with the latest Windows
+    /// theme when it was closed. An already-visible window is just raised.</summary>
+    public void ShowWithFreshTheme()
+    {
+        if (IsVisible)
+        {
+            Activate();
+            return;
+        }
+        var tab = _tabs.SelectedIndex;
+        var historyId = SelectedHistory()?.Id;
+        var snippetId = _editingSnippet?.Id;
+        BuildUi();
+        RefreshAll(keepHistoryId: historyId, keepSnippetId: snippetId);
+        _tabs.SelectedIndex = Math.Clamp(tab, 0, _tabs.Items.Count - 1);
+        Show();
+        Activate();
     }
 
     // ---------- history tab ----------
@@ -317,20 +363,64 @@ internal sealed class ManagementWindow : Window
             _popupHotkeyBox.Items.Add(preset);
             _captureHotkeyBox.Items.Add(preset);
         }
-        _popupHotkeyBox.SelectedItem = settings.PopupHotkey;
-        _captureHotkeyBox.SelectedItem = settings.CaptureHotkey;
+        // Editable so a recorded combination (or empty = disabled) shows.
+        _popupHotkeyBox.IsEditable = true;
+        _captureHotkeyBox.IsEditable = true;
+        _popupHotkeyBox.Text = settings.PopupHotkey;
+        _captureHotkeyBox.Text = settings.CaptureHotkey;
+        _popupRecordButton.Click += (_, _) => StartRecording(RecordTarget.Popup);
+        _captureRecordButton.Click += (_, _) => StartRecording(RecordTarget.Capture);
+
+        foreach (var (label, value) in new[]
+                 {
+                     ("システムに追従", ThemePreference.System),
+                     ("ライト固定", ThemePreference.Light),
+                     ("ダーク固定", ThemePreference.Dark),
+                 })
+            _themeBox.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        _themeBox.SelectedItem = _themeBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(i => (ThemePreference)i.Tag == settings.Theme)
+            ?? _themeBox.Items[0];
+
+        _doubleTapBox.IsChecked = settings.DoubleTapEnabled;
+        foreach (var (label, value) in new[]
+                 {
+                     ("Ctrl", DoubleTapModifier.Ctrl),
+                     ("Shift", DoubleTapModifier.Shift),
+                     ("Alt", DoubleTapModifier.Alt),
+                 })
+            _doubleTapKeyBox.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        _doubleTapKeyBox.SelectedItem = _doubleTapKeyBox.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(i => (DoubleTapModifier)i.Tag == settings.DoubleTapKey)
+            ?? _doubleTapKeyBox.Items[0];
         _ocrBox.IsChecked = settings.OcrEnabled;
         _autoStartBox.IsChecked = settings.AutoStart;
         _pauseBox.IsChecked = settings.Paused;
         _excludedBox.Text = string.Join(", ", settings.ExcludedApps);
 
         var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(_theme.MakeLabel("テーマ（アクセントカラーはWindows設定に追従）"));
+        panel.Children.Add(_themeBox);
         panel.Children.Add(_theme.MakeLabel("履歴の保持期間（ピン・フォルダ・定型文は対象外）"));
         panel.Children.Add(_retentionBox);
         panel.Children.Add(_theme.MakeLabel("呼び出しキー"));
-        panel.Children.Add(_popupHotkeyBox);
+        panel.Children.Add(HotkeyRow(_popupHotkeyBox, _popupRecordButton));
         panel.Children.Add(_theme.MakeLabel("範囲キャプチャキー"));
-        panel.Children.Add(_captureHotkeyBox);
+        panel.Children.Add(HotkeyRow(_captureHotkeyBox, _captureRecordButton));
+        panel.Children.Add(_theme.MakeLabel(
+            "「キーを記録」を押してから実際にキーを押すと記録します" +
+            "（修飾キー必須、Escで取消、Backspaceで無効化）。" +
+            "プリセットからの選択や直接入力もできます。空欄は無効です。",
+            muted: true, size: 11));
+        _doubleTapBox.Margin = new Thickness(0, 14, 0, 4);
+        panel.Children.Add(_doubleTapBox);
+        panel.Children.Add(_theme.MakeLabel("2回押しするキー"));
+        panel.Children.Add(_doubleTapKeyBox);
+        panel.Children.Add(_theme.MakeLabel(
+            "対象キーを単独で2回タップするとポップアップを開きます（もう一度で閉じます）。" +
+            "検出には低レベルキーボードフックを使うため、会社PCのセキュリティソフト" +
+            "（EDR等）に検知される場合があります。初期値は無効です。",
+            muted: true, size: 11));
         _ocrBox.Margin = new Thickness(0, 14, 0, 4);
         panel.Children.Add(_ocrBox);
         panel.Children.Add(_theme.MakeLabel(_controller.Ocr.StatusText, muted: true, size: 11));
@@ -359,20 +449,137 @@ internal sealed class ManagementWindow : Window
         return new ScrollViewer { Content = panel };
     }
 
+    private static StackPanel HotkeyRow(ComboBox box, Button record)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(box);
+        record.Margin = new Thickness(8, 0, 0, 0);
+        row.Children.Add(record);
+        return row;
+    }
+
+    // ---------- hotkey recording (PowerToys style) ----------
+    private void StartRecording(RecordTarget target)
+    {
+        StopRecording();
+        _recording = target;
+        _controller.SuppressDoubleTap = true;
+        var button = target == RecordTarget.Popup
+            ? _popupRecordButton : _captureRecordButton;
+        button.Content = "キーを押してください…（Esc取消）";
+        button.Focus();
+        Keyboard.Focus(button);
+    }
+
+    private void StopRecording()
+    {
+        _recording = RecordTarget.None;
+        _controller.SuppressDoubleTap = false;
+        _popupRecordButton.Content = "キーを記録";
+        _captureRecordButton.Content = "キーを記録";
+    }
+
+    private void OnRecordingKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_recording == RecordTarget.None) return;
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Escape)
+        {
+            StopRecording();
+            _settingsStatus.Text = "キー記録を取り消しました。";
+            return;
+        }
+        var box = _recording == RecordTarget.Popup
+            ? _popupHotkeyBox : _captureHotkeyBox;
+        if (key == Key.Back)
+        {
+            box.Text = "";
+            StopRecording();
+            _settingsStatus.Text = "無効にしました。「設定を適用」で反映されます。";
+            return;
+        }
+        // Modifier-only presses just preview; wait for the main key.
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        {
+            var preview = ModifierPreview();
+            var button = _recording == RecordTarget.Popup
+                ? _popupRecordButton : _captureRecordButton;
+            button.Content = preview.Length > 0 ? preview + "+…" : "キーを押してください…（Esc取消）";
+            return;
+        }
+        var modifiers = Keyboard.Modifiers;
+        var recorded = HotkeySpec.FromKeys(
+            ctrl: (modifiers & ModifierKeys.Control) != 0,
+            alt: (modifiers & ModifierKeys.Alt) != 0,
+            shift: (modifiers & ModifierKeys.Shift) != 0,
+            win: (modifiers & ModifierKeys.Windows) != 0,
+            virtualKey: (uint)KeyInterop.VirtualKeyFromKey(key));
+        if (recorded is null)
+        {
+            _settingsStatus.Text =
+                "修飾キー（Ctrl／Alt／Shift／Win）と組み合わせてください。";
+            return; // keep recording
+        }
+        box.Text = recorded;
+        StopRecording();
+        _settingsStatus.Text =
+            $"「{recorded}」を記録しました。「設定を適用」で反映されます。";
+    }
+
+    private static string ModifierPreview()
+    {
+        var modifiers = Keyboard.Modifiers;
+        var parts = new List<string>();
+        if ((modifiers & ModifierKeys.Windows) != 0) parts.Add("Win");
+        if ((modifiers & ModifierKeys.Control) != 0) parts.Add("Ctrl");
+        if ((modifiers & ModifierKeys.Alt) != 0) parts.Add("Alt");
+        if ((modifiers & ModifierKeys.Shift) != 0) parts.Add("Shift");
+        return string.Join("+", parts);
+    }
+
     private void ApplySettings()
     {
+        var popupHotkey = _popupHotkeyBox.Text.Trim();
+        var captureHotkey = _captureHotkeyBox.Text.Trim();
+        foreach (var (text, label) in new[]
+                 { (popupHotkey, "呼び出しキー"), (captureHotkey, "範囲キャプチャキー") })
+        {
+            if (text.Length > 0 && !HotkeySpec.TryParse(text, out _))
+            {
+                _settingsStatus.Text =
+                    $"{label}「{text}」を解釈できません。記録し直すか、空欄で無効にしてください。";
+                return;
+            }
+        }
+        if (popupHotkey.Length > 0 &&
+            string.Equals(popupHotkey, captureHotkey, StringComparison.OrdinalIgnoreCase))
+        {
+            _settingsStatus.Text = "呼び出しキーと範囲キャプチャキーが同じです。";
+            return;
+        }
         var settings = _controller.Settings;
         if (_retentionBox.SelectedItem is ComboBoxItem item)
             settings.RetentionDays = (int)item.Tag;
-        settings.PopupHotkey = _popupHotkeyBox.SelectedItem as string ?? settings.PopupHotkey;
-        settings.CaptureHotkey = _captureHotkeyBox.SelectedItem as string ?? settings.CaptureHotkey;
+        if (_themeBox.SelectedItem is ComboBoxItem themeItem)
+            settings.Theme = (ThemePreference)themeItem.Tag;
+        settings.PopupHotkey = popupHotkey;
+        settings.CaptureHotkey = captureHotkey;
+        settings.DoubleTapEnabled = _doubleTapBox.IsChecked == true;
+        if (_doubleTapKeyBox.SelectedItem is ComboBoxItem doubleTapItem)
+            settings.DoubleTapKey = (DoubleTapModifier)doubleTapItem.Tag;
         settings.OcrEnabled = _ocrBox.IsChecked == true;
         settings.AutoStart = _autoStartBox.IsChecked == true;
         settings.Paused = _pauseBox.IsChecked == true;
         settings.ExcludedApps = SplitList(_excludedBox.Text);
         var message = _controller.ApplySettings();
-        _settingsStatus.Text = message ?? "設定を適用しました。";
+        // Rebuild so a theme change is visible immediately, staying on
+        // the settings tab.
+        BuildUi();
         RefreshAll();
+        _tabs.SelectedIndex = 2;
+        _settingsStatus.Text = message ?? "設定を適用しました。";
     }
 
     // ---------- export / import ----------

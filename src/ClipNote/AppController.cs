@@ -24,7 +24,11 @@ internal sealed class AppController : IDisposable
     private const long MaxTextBytes = 10L * 1024 * 1024;
     private const long MaxImageBytes = 20L * 1024 * 1024;
 
-    public Theme Theme { get; } = Theme.Current();
+    public Theme Theme { get; private set; } = Theme.Current();
+
+    /// <summary>Re-reads the Windows light/dark and accent settings.
+    /// Called before opening windows so runtime changes are followed.</summary>
+    public void RefreshTheme() => Theme = Theme.Current(Settings.Theme);
     public Storage Storage { get; } = new();
     public OcrService Ocr { get; } = new();
     public ClipData Data { get; private set; } = new();
@@ -34,6 +38,11 @@ internal sealed class AppController : IDisposable
     public string? HotkeyStatus { get; private set; }
 
     private readonly MessageWindow _messageWindow = new();
+    private readonly DoubleTapHook _doubleTapHook = new();
+
+    /// <summary>Set while the settings window records a hotkey, so tapping
+    /// modifiers there does not open the popup.</summary>
+    public bool SuppressDoubleTap { get; set; }
     private readonly Forms.NotifyIcon _tray = new();
     private readonly DispatcherTimer _clipboardTimer;
     private readonly Stack<ClipItem> _undoStack = new();
@@ -81,9 +90,14 @@ internal sealed class AppController : IDisposable
             if (id == MessageWindow.HotkeyPopupId) ShowPopup();
             else if (id == MessageWindow.HotkeyCaptureId) StartCapture();
         };
+        _doubleTapHook.Triggered += TogglePopup;
+        _doubleTapHook.Suppressed = () => SuppressDoubleTap;
+        RefreshTheme();
         var hotkeyMessage = ApplyHotkeys();
+        var doubleTapMessage = ApplyDoubleTap();
         if (warning is not null) Balloon("ClipNote", warning);
         if (hotkeyMessage is not null) Balloon("ClipNote", hotkeyMessage);
+        if (doubleTapMessage is not null) Balloon("ClipNote", doubleTapMessage);
         if (!Ocr.IsAvailable || !Ocr.JapaneseAvailable)
             Balloon("ClipNote OCR", Ocr.StatusText);
         Save();
@@ -174,20 +188,26 @@ internal sealed class AppController : IDisposable
     public void ShowPopup()
     {
         RememberTarget();
+        RefreshTheme();
         _popup ??= new QuickPopupWindow(this);
         _popup.ShowPopup();
     }
 
+    private void TogglePopup()
+    {
+        if (_popup is { IsVisible: true }) _popup.Hide();
+        else ShowPopup();
+    }
+
     public void ShowManagement()
     {
+        RefreshTheme();
         if (_management is null)
         {
             _management = new ManagementWindow(this);
             _management.Closed += (_, _) => _management = null;
         }
-        _management.RefreshAll();
-        _management.Show();
-        _management.Activate();
+        _management.ShowWithFreshTheme();
     }
 
     public void RefreshPopup()
@@ -275,7 +295,12 @@ internal sealed class AppController : IDisposable
     public string? ApplySettings()
     {
         ApplyAutoStart();
+        RefreshTheme();
         var message = ApplyHotkeys();
+        var doubleTapMessage = ApplyDoubleTap();
+        if (doubleTapMessage is not null)
+            message = message is null ? doubleTapMessage
+                : message + "\n" + doubleTapMessage;
         ClipStore.Prune(Data.Items, Settings, DateTimeOffset.Now);
         Save();
         RefreshPopup();
@@ -288,6 +313,18 @@ internal sealed class AppController : IDisposable
         HotkeyStatus = string.Join("\n",
             new[] { popupError, captureError }.Where(m => m is not null));
         return HotkeyStatus.Length > 0 ? HotkeyStatus : null;
+    }
+
+    private string? ApplyDoubleTap()
+    {
+        if (!Settings.DoubleTapEnabled)
+        {
+            _doubleTapHook.Stop();
+            return null;
+        }
+        return _doubleTapHook.Start(Settings.DoubleTapKey)
+            ? null
+            : "修飾キー2回押しのキーボードフックを登録できませんでした。";
     }
 
     private void ApplyAutoStart()
@@ -584,6 +621,7 @@ internal sealed class AppController : IDisposable
             Save();
             RefreshPopup();
         }
+        RefreshTheme();
         var window = new OcrResultWindow(this, stored, text);
         window.Show();
         window.Activate();
@@ -665,6 +703,7 @@ internal sealed class AppController : IDisposable
         _disposed = true;
         _tray.Visible = false;
         _tray.Dispose();
+        _doubleTapHook.Dispose();
         _messageWindow.Dispose();
         _ocrGate.Dispose();
     }

@@ -1,12 +1,16 @@
+using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using ClipNote.Core;
 using Microsoft.Win32;
 
 namespace ClipNote.App;
 
 /// <summary>Minimal Windows 11 Fluent-ish palette following the system
-/// light/dark setting. Code-only styles (no XAML).</summary>
+/// light/dark setting and accent color. Re-read via Current() every time a
+/// window opens so runtime changes are picked up. Code-only styles.</summary>
 internal sealed class Theme
 {
     public bool IsDark { get; private init; }
@@ -23,21 +27,89 @@ internal sealed class Theme
     public static readonly FontFamily UiFont =
         new("Yu Gothic UI, Segoe UI, Meiryo UI, sans-serif");
 
-    public static Theme Current()
+    /// <summary>Reads the current Windows light/dark setting (unless fixed
+    /// by preference) and accent color.</summary>
+    public static Theme Current(ThemePreference preference = ThemePreference.System)
     {
-        var dark = false;
+        var dark = preference switch
+        {
+            ThemePreference.Light => false,
+            ThemePreference.Dark => true,
+            _ => SystemUsesDarkTheme(),
+        };
+        var theme = dark ? Dark() : Light();
+        if (ReadWindowsAccent() is { } accent)
+        {
+            var adjusted = accent.AdjustedForBackground(dark);
+            var selectionBase = dark
+                ? new Rgb(0x2C, 0x2C, 0x2C)
+                : new Rgb(0xFF, 0xFF, 0xFF);
+            theme = new Theme
+            {
+                IsDark = theme.IsDark,
+                Background = theme.Background,
+                Surface = theme.Surface,
+                SurfaceAlt = theme.SurfaceAlt,
+                Text = theme.Text,
+                Muted = theme.Muted,
+                Border = theme.Border,
+                Accent = Brush(adjusted),
+                AccentText = adjusted.PreferBlackText ? Brushes.Black : Brushes.White,
+                Selection = Brush(selectionBase.Blend(adjusted, dark ? 0.45 : 0.28)),
+            };
+        }
+        return theme;
+    }
+
+    private static bool SystemUsesDarkTheme()
+    {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            dark = key?.GetValue("AppsUseLightTheme") is int value && value == 0;
+            return key?.GetValue("AppsUseLightTheme") is int value && value == 0;
         }
         catch
         {
-            // fall back to light
+            return false; // fall back to light
         }
-        return dark ? Dark() : Light();
     }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetColorizationColor(
+        out uint colorizationColor,
+        [MarshalAs(UnmanagedType.Bool)] out bool opaqueBlend);
+
+    /// <summary>Windows accent color: DWM colorization first, then the
+    /// registry value, then null (caller keeps the built-in palette).</summary>
+    private static Rgb? ReadWindowsAccent()
+    {
+        try
+        {
+            if (DwmGetColorizationColor(out var argb, out _) == 0 &&
+                (argb & 0x00FFFFFF) != 0)
+                return Rgb.FromArgbDword(argb);
+        }
+        catch
+        {
+            // dwmapi unavailable: try the registry below
+        }
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\DWM");
+            if (key?.GetValue("AccentColor") is int value && value != 0)
+                return Rgb.FromAbgrDword(unchecked((uint)value));
+        }
+        catch
+        {
+            // fall through to the built-in palette
+        }
+        return null;
+    }
+
+    private static Brush Brush(Rgb rgb) =>
+        new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B));
 
     private static Brush B(string hex) =>
         new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
@@ -119,7 +191,7 @@ internal sealed class Theme
 
     public ListBox MakeListBox()
     {
-        return new ListBox
+        var list = new ListBox
         {
             Background = Surface,
             Foreground = Text,
@@ -128,5 +200,11 @@ internal sealed class Theme
             FontFamily = UiFont,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
+        // Selection color follows the accent instead of the WPF default.
+        list.Resources[SystemColors.HighlightBrushKey] = Selection;
+        list.Resources[SystemColors.HighlightTextBrushKey] = Text;
+        list.Resources[SystemColors.InactiveSelectionHighlightBrushKey] = Selection;
+        list.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey] = Text;
+        return list;
     }
 }

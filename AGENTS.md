@@ -2,7 +2,7 @@
 
 ## 最初に読むもの
 1. [README.md](README.md)（背景、目的、方針）
-2. [REQUIREMENTS.md](REQUIREMENTS.md)（要件の詳細、現在0.2）
+2. [REQUIREMENTS.md](REQUIREMENTS.md)（要件の詳細、現在0.3）
 
 ## ルール
 - 日本語で回答し、文書も日本語で書く
@@ -16,4 +16,4 @@
 - 仕様を変えたら REQUIREMENTS.md を更新し、版と変更理由を記録する
 
 ## 現在の作業
-REQUIREMENTS.md 0.2 に沿ったMVP試作版を実装済み（[docs/MVP.md](docs/MVP.md)）。会社PCでの動作確認結果を待って改善する。保存形式は試作としてDPAPI暗号化JSONであり、本番では暗号化SQLiteへ移行する（要件F12）。
+REQUIREMENTS.md 0.3 に沿ったMVP試作版を実装済み（[docs/MVP.md](docs/MVP.md)）。会社PCでの動作確認結果を待って改善する。保存形式は試作としてDPAPI暗号化JSONであり、本番では暗号化SQLiteへ移行する（要件F12）。

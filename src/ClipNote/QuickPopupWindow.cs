@@ -15,7 +15,12 @@ namespace ClipNote.App;
 internal sealed class ClipRow
 {
     public required ClipItem Item { get; init; }
-    public string TitleLine => (Item.Pinned ? "📌 " : "") + Item.DisplayTitle;
+    /// <summary>1-based position in the popup list; 0 outside the popup.
+    /// Positions 1-9 can be pasted directly with Alt+number.</summary>
+    public int Index { get; init; }
+    public string TitleLine =>
+        (Index is >= 1 and <= 9 ? Index + ". " : "") +
+        (Item.Pinned ? "📌 " : "") + Item.DisplayTitle;
     public string MetaLine =>
         $"{Item.KindLabel}  {Item.UpdatedAt:MM/dd HH:mm}" +
         (string.IsNullOrWhiteSpace(Item.SourceApp) ? "" : $"  {Item.SourceApp}") +
@@ -28,13 +33,13 @@ internal sealed class QuickPopupWindow : Window
     private enum FilterTab { All, Pinned, Snippets, Images }
 
     private readonly AppController _controller;
-    private readonly Theme _theme;
-    private readonly TextBox _search;
-    private readonly TextBlock _filterLabel;
-    private readonly ListBox _list;
-    private readonly TextBox _previewText;
-    private readonly Image _previewImage;
-    private readonly TextBlock _status;
+    private Theme _theme;
+    private TextBox _search = null!;
+    private TextBlock _filterLabel = null!;
+    private ListBox _list = null!;
+    private TextBox _previewText = null!;
+    private Image _previewImage = null!;
+    private TextBlock _status = null!;
     private FilterTab _tab = FilterTab.All;
     private bool _allowHideOnDeactivate = true;
 
@@ -53,6 +58,20 @@ internal sealed class QuickPopupWindow : Window
         FontFamily = Theme.UiFont;
         FontSize = 13;
 
+        BuildUi();
+
+        PreviewKeyDown += OnPreviewKeyDown;
+        Deactivated += (_, _) =>
+        {
+            if (_allowHideOnDeactivate && IsVisible) Hide();
+        };
+    }
+
+    /// <summary>(Re)builds all controls with the controller's current theme,
+    /// so Windows light/dark and accent changes apply on the next open.</summary>
+    private void BuildUi()
+    {
+        _theme = _controller.Theme;
         _search = _theme.MakeTextBox();
         _search.FontSize = 15;
         _search.TextChanged += (_, _) => Refresh();
@@ -65,8 +84,9 @@ internal sealed class QuickPopupWindow : Window
         _previewText.IsReadOnly = true;
         _previewImage = new Image { Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
         _status = _theme.MakeLabel(
-            "Enter: 貼付  Shift+Enter: プレーンテキスト  Ctrl+Enter: OCR文字  " +
-            "Tab: 絞り込み切替  Ctrl+P: ピン  Ctrl+Delete: 削除  Ctrl+Z: 戻す  Esc: 閉じる",
+            "Enter: 貼付  Shift+Enter: プレーン  Ctrl+Enter: OCR文字  Alt+1〜9: 即貼付  " +
+            "↑↓/PgUp/PgDn/Home/End: 移動  Tab: 絞り込み  Ctrl+P: ピン  " +
+            "Ctrl+Delete: 削除  Ctrl+Z: 戻す  Esc: 閉じる",
             muted: true, size: 11);
 
         var previewGrid = new Grid();
@@ -104,12 +124,6 @@ internal sealed class QuickPopupWindow : Window
             CornerRadius = new CornerRadius(10),
             Child = root,
         };
-
-        PreviewKeyDown += OnPreviewKeyDown;
-        Deactivated += (_, _) =>
-        {
-            if (_allowHideOnDeactivate && IsVisible) Hide();
-        };
     }
 
     private DataTemplate BuildRowTemplate()
@@ -131,6 +145,7 @@ internal sealed class QuickPopupWindow : Window
 
     public void ShowPopup()
     {
+        BuildUi();
         _tab = FilterTab.All;
         _search.Text = "";
         Refresh();
@@ -157,7 +172,8 @@ internal sealed class QuickPopupWindow : Window
             FilterTab.Images => new SearchFilter(_search.Text, Kind: ClipKind.Image),
             _ => new SearchFilter(_search.Text),
         };
-        var rows = _controller.Search(filter).Select(i => new ClipRow { Item = i }).ToList();
+        var rows = _controller.Search(filter)
+            .Select((item, i) => new ClipRow { Item = item, Index = i + 1 }).ToList();
         _list.ItemsSource = rows;
         if (rows.Count > 0) _list.SelectedIndex = 0;
         _filterLabel.Text = _tab switch
@@ -216,13 +232,22 @@ internal sealed class QuickPopupWindow : Window
         };
     }
 
-    private void PasteSelected(bool plain, bool ocrText)
+    private void PasteSelected(bool plain, bool ocrText) =>
+        PasteItem(Selected, plain, ocrText);
+
+    private void PasteItem(ClipItem? item, bool plain, bool ocrText)
     {
-        var item = Selected;
         if (item is null) return;
         _allowHideOnDeactivate = false;
         Hide();
         _controller.PasteItem(item, plain, ocrText);
+    }
+
+    private void PasteByNumber(int number)
+    {
+        if (number >= 1 && number <= _list.Items.Count &&
+            _list.Items[number - 1] is ClipRow row)
+            PasteItem(row.Item, plain: false, ocrText: false);
     }
 
     private void MoveSelection(int delta)
@@ -237,6 +262,25 @@ internal sealed class QuickPopupWindow : Window
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        // Alt+1..9 pastes one of the top nine rows immediately. With Alt
+        // held, WPF reports the digit as SystemKey.
+        if (alt)
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            var number = key switch
+            {
+                >= Key.D1 and <= Key.D9 => key - Key.D0,
+                >= Key.NumPad1 and <= Key.NumPad9 => key - Key.NumPad0,
+                _ => 0,
+            };
+            if (number > 0)
+            {
+                PasteByNumber(number);
+                e.Handled = true;
+                return;
+            }
+        }
         switch (e.Key)
         {
             case Key.Escape:
@@ -249,6 +293,22 @@ internal sealed class QuickPopupWindow : Window
                 break;
             case Key.Up:
                 MoveSelection(-1);
+                e.Handled = true;
+                break;
+            case Key.PageDown:
+                MoveSelection(10);
+                e.Handled = true;
+                break;
+            case Key.PageUp:
+                MoveSelection(-10);
+                e.Handled = true;
+                break;
+            case Key.Home:
+                MoveSelection(-_list.Items.Count);
+                e.Handled = true;
+                break;
+            case Key.End:
+                MoveSelection(_list.Items.Count);
                 e.Handled = true;
                 break;
             case Key.Enter:
